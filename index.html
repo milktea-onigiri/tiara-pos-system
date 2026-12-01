@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#17212b">
+<title>TIARA POS 結帳計算機</title>
+<style>
+:root{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans TC",sans-serif;color:#17212b;background:#f3f5f7}
+*{box-sizing:border-box}body{margin:0}button{font:inherit;cursor:pointer}
+header{background:#17212b;color:white;padding:18px 16px 16px}
+header h1{font-size:21px;margin:0 0 5px}header p{margin:0;color:#c7d0d8;font-size:13px}
+main{max-width:1050px;margin:0 auto;padding:14px;display:grid;gap:14px}
+.panel{background:white;border-radius:14px;padding:15px;box-shadow:0 2px 12px #17212b0d}
+h2{font-size:16px;margin:0 0 12px}
+.category{margin:15px 0 8px;font-size:13px;font-weight:800;color:#9b3434;letter-spacing:.04em}
+.category:first-child{margin-top:0}
+.products{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.product{border:1px solid #dce2e7;background:#fff;border-radius:10px;padding:11px;text-align:left;min-height:65px}
+.product:active{background:#eef4f8}.product strong{display:block;font-size:13px;line-height:1.4}.product span{display:block;color:#52616d;margin-top:5px;font-size:13px}
+.product:disabled{opacity:.45;cursor:not-allowed;background:#f4f5f6}
+.line{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:11px 0;border-bottom:1px solid #edf0f2;align-items:center}
+.line:last-child{border-bottom:0}.itemname{font-weight:600;font-size:14px}.sub{font-size:12px;color:#66737d;margin-top:4px}
+.controls{display:flex;align-items:center;gap:7px}.qtybtn{width:30px;height:30px;border:1px solid #d5dde3;background:#f7f9fa;border-radius:8px;font-size:18px}
+.qty{min-width:18px;text-align:center;font-weight:700}.remove{border:0;background:transparent;color:#b04444;font-size:12px;padding:5px}
+.summary{display:grid;gap:9px;margin-top:14px}.sumrow{display:flex;justify-content:space-between;gap:10px;font-size:14px}.total{font-size:20px;font-weight:800;padding-top:10px;border-top:1px solid #e4e9ed}
+.empty{color:#78858f;text-align:center;padding:24px 8px;font-size:14px}
+.actions{display:flex;gap:9px;margin-top:14px}.primary,.secondary{border:0;border-radius:10px;padding:13px 14px;font-weight:700}
+.primary{background:#176b87;color:white;flex:1}.secondary{background:#edf1f4;color:#263540}
+.notice{font-size:12px;color:#66737d;line-height:1.5}
+@media(min-width:760px){main{grid-template-columns:1.15fr .85fr;align-items:start}.products{grid-template-columns:repeat(2,minmax(0,1fr))}.right{position:sticky;top:12px}}
+@media print{header,.products,.actions,.notice,.remove,.qtybtn{display:none!important}body{background:white}.panel{box-shadow:none;padding:0}main{display:block;padding:0}.right{position:static}}
+</style>
+</head>
+<body>
+<header><h1>TIARA POS 結帳計算機</h1><p>點選商品加入帳單｜自動計算 20% 服務費</p></header>
+<main>
+<section class="panel">
+  <h2>選擇商品</h2>
+  <div id="products"></div>
+  <p class="notice">點選商品加入明細；同一商品可重複增加數量。單杯飲料已獨立列出。</p>
+</section>
+<section class="panel right">
+  <h2>結帳明細</h2>
+  <div id="cart"></div>
+  <div id="summary" class="summary"></div>
+  <div class="actions">
+    <button class="secondary" id="clearBtn" type="button">清空帳單</button>
+    <button class="primary" id="copyBtn" type="button">複製結帳明細</button>
+  </div>
+  <p class="notice" id="status" aria-live="polite">帳單只在目前頁面暫時計算，不保存歷史紀錄。不同手機各自獨立操作，不會同步彼此的即時帳單。</p>
+</section>
+</main>
+<script>
+/* 管理者設定：商品價格與服務費可在此修改。服務費 0.20 = 20%。 */
+const CONFIG = {
+  serviceRate: 0.20,
+  currency: "NT$",
+  categories: [
+    { name:"WHISKEY", items:[
+      ["CHIVAS REGAL 12年",4200],["BALLANTINES 12年",4200],["JOHNNIE WALKER 12年",4200],
+      ["JACK DANIELS",4500],["KAVALAN 珍選 NO.1",5200],["KAVALAN 山川首席",6000],
+      ["KAVALAN 山川首席雪莉",6000],["MACALLAN 12年 Double Cask",6800],
+      ["MACALLAN 12年 Sherry Oak",7800],["BALLANTINE'S 17年",6000],["THE BALVENIE 12年",6800],
+      ["HENNESSY V.S.O.P",7800],["CHIVAS REGAL 18年",7800],["ROYAL SALUTE 21年",9800],["HENNESSY X.O",11000]
+    ]},
+    { name:"燒酎 SHOCHU", items:[
+      ["麥・それから",3200],["麥・いいちこ",3500],["米・白岳",3500],["本格芋焼酎・黒丸",3500],
+      ["本格芋焼酎・天孫降臨",3700],["本格芋焼酎・黒霧島",3800],["本格芋焼酎・赤霧島",4500]
+    ]},
+    { name:"WINE", items:[
+      ["RED WINE／赤ワイン",2800],["WHITE WINE／白ワイン",2800],["MOET",5800],["MOET ROSÉ",6800],["CHOYA／梅酒",3200]
+    ]},
+    { name:"BEER", items:[
+      ["ASAHI BEER／朝日",200],["KIRIN BEER／麒麟",200],["CORONA",200],["HEINEKEN",200],
+      ["TAIWAN BEER／台灣啤酒",200],["SUNTORY／ほろよい",250],["梅酒（グラス）",250]
+    ]},
+    { name:"SOFT DRINK", items:[
+      ["COCA COLA／可樂",150],["SODA／蘇打",150],["GINGER ALE／薑汁汽水",150],["烏龍茶",150]
+    ]},
+    { name:"單杯飲料", items:[
+      ["男梅",350],["紅酒（單杯）",450],["日本酒（單杯）",350]
+    ]},
+    { name:"店內基本費用", items:[
+      ["桌費（每人）",800],["飲み放題（每人每小時）",1000]
+    ]}
+  ]
+};
+const products = [];
+CONFIG.categories.forEach((cat,ci)=>cat.items.forEach((it,ii)=>products.push({
+  id:`${ci}-${ii}`,name:it[0],price:it[1],category:cat.name
+})));
+const cart = new Map();
+const money = n => CONFIG.currency + Math.round(n).toLocaleString("zh-TW");
+const esc = s => String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function renderProducts(){
+  document.getElementById("products").innerHTML = CONFIG.categories.map(cat=>{
+    const items=products.filter(p=>p.category===cat.name);
+    return `<div class="category">${esc(cat.name)}</div><div class="products">${items.map(p=>
+      `<button class="product" type="button" data-add="${p.id}" ${p.price===null?"disabled":""}>
+        <strong>${esc(p.name)}</strong><span>${p.price===null?"價格待確認":money(p.price)}</span>
+      </button>`).join("")}</div>`;
+  }).join("");
+}
+function totals(){
+  let subtotal=0;
+  for(const [id,qty] of cart){const p=products.find(x=>x.id===id);if(p)subtotal+=p.price*qty;}
+  const service=Math.round(subtotal*CONFIG.serviceRate);
+  return {subtotal,service,total:subtotal+service};
+}
+function renderCart(){
+  const el=document.getElementById("cart");
+  if(!cart.size) el.innerHTML='<div class="empty">尚未選擇商品</div>';
+  else el.innerHTML=[...cart.entries()].map(([id,qty])=>{
+    const p=products.find(x=>x.id===id);if(!p)return "";
+    return `<div class="line"><div><div class="itemname">${esc(p.name)}</div>
+      <div class="sub">${money(p.price)} × ${qty} ＝ ${money(p.price*qty)}</div></div>
+      <div class="controls">
+      <button class="qtybtn" type="button" data-minus="${id}" aria-label="減少數量">−</button>
+      <span class="qty">${qty}</span>
+      <button class="qtybtn" type="button" data-plus="${id}" aria-label="增加數量">＋</button>
+      <button class="remove" type="button" data-remove="${id}">刪除</button>
+      </div></div>`;
+  }).join("");
+  const t=totals();
+  document.getElementById("summary").innerHTML=
+    `<div class="sumrow"><span>商品／費用小計</span><strong>${money(t.subtotal)}</strong></div>
+     <div class="sumrow"><span>服務費（${CONFIG.serviceRate*100}%）</span><strong>${money(t.service)}</strong></div>
+     <div class="sumrow total"><span>應收總金額</span><span>${money(t.total)}</span></div>`;
+}
+function changeQty(id,d){const n=(cart.get(id)||0)+d;if(n<=0)cart.delete(id);else cart.set(id,n);renderCart();}
+document.getElementById("products").addEventListener("click",e=>{const b=e.target.closest("[data-add]");if(b)changeQty(b.dataset.add,1);});
+document.getElementById("cart").addEventListener("click",e=>{
+  const b=e.target.closest("button");if(!b)return;
+  if(b.dataset.plus)changeQty(b.dataset.plus,1);
+  if(b.dataset.minus)changeQty(b.dataset.minus,-1);
+  if(b.dataset.remove){cart.delete(b.dataset.remove);renderCart();}
+});
+document.getElementById("clearBtn").addEventListener("click",()=>{cart.clear();renderCart();document.getElementById("status").textContent="帳單已清空。";});
+document.getElementById("copyBtn").addEventListener("click",async()=>{
+  if(!cart.size){document.getElementById("status").textContent="請先選擇商品。";return;}
+  const t=totals(), rows=[...cart.entries()].map(([id,q])=>{const p=products.find(x=>x.id===id);return `${p.name}　${money(p.price)} × ${q}　${money(p.price*q)}`;});
+  const receipt=["【TIARA 結帳明細】",...rows,"--------------------",`商品／費用小計：${money(t.subtotal)}`,`服務費（${CONFIG.serviceRate*100}%）：${money(t.service)}`,`應收總金額：${money(t.total)}`].join("\n");
+  try{await navigator.clipboard.writeText(receipt);document.getElementById("status").textContent="明細已複製，可貼到 LINE 或其他地方。";}
+  catch(e){document.getElementById("status").textContent="瀏覽器未允許複製，請以 HTTPS 網址開啟後再試。";}
+});
+renderProducts();renderCart();
+</script>
+</body></html>
